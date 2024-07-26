@@ -81,7 +81,7 @@ def CriarLayout(page: ft.Page):
     )
     
     botaoEscolhaArquivo = ft.ElevatedButton(
-        "Escolha os arquivos", icon = "arquivos", icon_color = "black", on_click = lambda _: funcoes.Comparacao(page), bgcolor = "white", color = "black",
+        "Arquivos", icon = "ATTACH_FILE", icon_color = "black", on_click = lambda _: funcoes.PgArquivos(page), bgcolor = "white", color = "black",
         style = ft.ButtonStyle(
             side = {
                 ft.MaterialState.DEFAULT: ft.BorderSide(1, ft.colors.BLACK),
