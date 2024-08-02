@@ -91,7 +91,7 @@ def CriarLayoutArquivos(page: ft.Page):
         ), adaptive = True, width = 160
     )
     
-    botaoPgArquivo = ft.ElevatedButton(
+    botaoEscolhaArquivo = ft.ElevatedButton(
         "Arquivos", icon = "ATTACH_FILE", icon_color = "black", on_click = lambda _: funcoes.PgArquivos(page), bgcolor = "white", color = "black",
         style = ft.ButtonStyle(
             side = {
@@ -101,7 +101,16 @@ def CriarLayoutArquivos(page: ft.Page):
     )
     
     botaoActionBd = ft.ElevatedButton(
-        "Arquivos", icon = "CLOUD_UPLOAD", icon_color = "black", on_click = lambda _: funcoes.BancoDeDados(page), bgcolor = "white", color = "black",
+        "Database", icon = "CLOUD_UPLOAD", icon_color = "black", on_click = lambda _: funcoes.BancoDeDados(page), bgcolor = "white", color = "black",
+        style = ft.ButtonStyle(
+            side = {
+                ft.MaterialState.DEFAULT: ft.BorderSide(1, ft.colors.BLACK),
+            }
+        ), adaptive = True, width = 160
+    )
+    
+    botaoPesquisar = ft.ElevatedButton(
+        "Pesquisar", icon = "SCREEN_SEARCH_DESKTOP_OUTLINED", icon_color = "black", on_click = lambda _: funcoes.Pesquisar(page), bgcolor = "white", color = "black",
         style = ft.ButtonStyle(
             side = {
                 ft.MaterialState.DEFAULT: ft.BorderSide(1, ft.colors.BLACK),
@@ -131,7 +140,7 @@ def CriarLayoutArquivos(page: ft.Page):
     
     colunaDoMeio = ft.Column(
         [
-            botaoHome, botaoRna, botaoDna, botaoComparacao, botaoPgArquivo, botaoActionBd, botaoLogout
+            botaoHome, botaoRna, botaoDna, botaoComparacao, botaoEscolhaArquivo, botaoActionBd, botaoPesquisar, botaoLogout#
     
         ],
         alignment= ft.MainAxisAlignment.START,
