@@ -7,25 +7,65 @@ Esse trabalho é fruto de uma mentoria da professora Anna Carolina Mendes, e do 
 # Goals
 Nosso objetivo é tornar mais acessível e dinâmico o aprendizado de alterações e processos genéticos por meio da bioinformática, tendo em vista que os atuais softwares da indústria não são tão palpáveis para o estudo dentro de uma sala de aula do ensino médio, e que nem todas as escolas públicas, e até mesmo, algumas particulares, possuem condições de ministrar uma aula com tais aplicações, devido às suas complexidades e valores para terem a licença da aplicação, sem contar com a falta de estrutura para efetivamente realizar o ensino.
 
-## How start the application
+## Versão 2.0
 
-To start a application, you need to install de dependences of project. To install dependeces you can do it:
+A versão 2.0 reescreve o app no **Flet 1.1.4** com foco em desempenho, correção de erros e publicação para computador e celular.
 
-  ```cd BioProject-WFlet-main -> cd BTE -> pip install -r requirements.txt```
+**O que mudou**
+- Algoritmo em Python puro (sem Biopython) e com cache: trocar de tela não reprocessa os arquivos.
+- **Transcrição corrigida:** o mRNA agora é a fita codificante com T→U (os arquivos do NCBI trazem a fita codificante). A fita molde complementar também é exibida, para fins didáticos.
+- **Tradução e comparação de proteínas corrigidas.** Antes, o app traduzia a própria string de proteínas.
+- Comparar genes do mesmo tamanho não trava mais o app.
+- Escolha de qual registro usar quando o arquivo FASTA tem vários (antes, só o último era usado, sem aviso).
+- Conexão única e reaproveitada com o MongoDB. A lista de arquivos não baixa mais o conteúdo de todos eles.
+- Busca no NCBI com limite de ritmo e novas tentativas, para evitar o erro 429 em sala de aula. Permite baixar o FASTA ou usá-lo direto como gene A/B.
+- Layout responsivo: menu lateral no computador e menu deslizante no celular.
+- **Modo offline:** tudo funciona sem conta, exceto o envio de arquivos para o banco.
+- A senha do banco **saiu do código**: agora fica num arquivo `.env`, ignorado pelo Git.
 
-### Starting application
+## Configuração do banco de dados
 
-Finnaly, to start the really application, you need go to the main folder. The path to this folder is:
+Copie `BTE/.env.example` para `BTE/src/.env` e preencha `BTE_MONGO_URI`. Sem esse arquivo, o app funciona no modo offline.
 
-  ```cd BioProject-WFlet-main/BTE/BioToEducation/AppGUI/main/```
+> ⚠️ Se `src/.env` existir na hora do build, ele vai junto no executável ou no app, e qualquer pessoa com o arquivo consegue extrair a senha. Use um usuário do MongoDB com permissão só no banco `usuarios`.
 
-After this, in the folder, you need to run this command:
+## Rodar em desenvolvimento
 
-  ```python main.py```
+```bash
+cd BTE
+python -m venv .venv
+.venv\Scripts\activate          # Windows  (Linux/macOS: source .venv/bin/activate)
+pip install -r requirements.txt
+cd src
+python main.py
+```
 
-  ### Features
+Testes: `cd BTE && python -m pytest`
 
-The main use of the application is the algorithm that can read files in .FASTA and .FNA format, which are files that contain DNA information. These files can be obtained from NCBI, or, if you prefer, you can create these files manually. With this algorithm that can read the files, we can compare and analyze the information that exists in the files, and check what the similarities are and what proteins are made from this genetic information. With the help of a free MongoDB cluster, we can use a database where the user can upload and retrieve files that he has already sent to the database, but the fact that it is a free database generates many problems regarding connections and the memory space that we can use, so if you have downloaded the application, the database may not work correctly, making it impossible to use the application.
+## Gerar o executável (Windows)
+
+```powershell
+cd BTE
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
+```
+
+Gera `BTE/dist/BioToEducation.exe`, um arquivo único que não precisa de Python instalado. A primeira abertura em cada computador demora um pouco mais.
+
+Para um instalador "nativo" (pasta com `.exe` e DLLs, inicia mais rápido), use `flet build windows`. Ele exige o Visual Studio com a carga de trabalho **Desktop development with C++**.
+
+## Android e iOS
+
+O projeto já está pronto para o `flet build` (veja `BTE/pyproject.toml`):
+
+```bash
+cd BTE
+flet build apk      # Android, para instalar direto (o Flet baixa Flutter, JDK e Android SDK sozinho)
+flet build aab      # Android, para publicar na Google Play
+flet build ipa      # iOS: só funciona num Mac com Xcode
+```
+
+- **Google Play:** conta de desenvolvedor (taxa única de US$ 25) e o `.aab` assinado com uma chave de upload.
+- **App Store:** Mac com Xcode, Apple Developer Program (US$ 99/ano) e certificados/perfis de assinatura.
 
 ## Contact
 

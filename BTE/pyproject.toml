@@ -1,0 +1,39 @@
+[project]
+name = "biotoeducation"
+version = "2.0.0"
+description = "BioToEducation: transcrição, tradução e comparação de sequências genéticas para o ensino de biologia."
+readme = "../README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Pedro Rebello" }]
+dependencies = [
+    "flet==1.1.4",
+    "pymongo>=4.9",
+    "bcrypt>=4.2",
+    "requests>=2.32",
+]
+
+[dependency-groups]
+dev = [
+    "flet-cli==1.1.4",
+    "flet-desktop==1.1.4",
+    "flet-web==1.1.4",
+    "pytest>=8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.flet]
+org = "br.com.biotoeducation"
+product = "BioToEducation"
+company = "BioToEducation"
+copyright = "Copyright (C) 2024-2026 Pedro Rebello"
+icon_background = "#7CC649"
+
+[tool.flet.app]
+path = "src"
+exclude = ["src/**/__pycache__"]
+
+[tool.flet.android.permission]
+"android.permission.INTERNET" = true

@@ -1,0 +1,24 @@
+# Segredos - NUNCA versionar
+.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Builds do Flet
+BTE/build/
+build/
+dist/
+*.spec
+
+# Índices antigos do Whoosh
+indexdir/
+
+# IDE / SO
+.DS_Store
+Thumbs.db
