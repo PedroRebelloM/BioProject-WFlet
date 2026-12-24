@@ -1,0 +1,6 @@
+# Dependências do servidor da versão web (sem as ferramentas de build).
+flet==1.1.4
+flet-web==1.1.4
+pymongo==4.20.3
+bcrypt==5.1.0
+requests==2.34.2

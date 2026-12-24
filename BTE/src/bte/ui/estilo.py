@@ -11,6 +11,11 @@ VERDE_CAIXA = "#B5E995"
 AZUL_CABECALHO = "#59C9E995"
 CINZA_CAMPO = "#D9D9D9"
 
+# Todas as letras com a mesma largura: necessário para alinhar sequências.
+FONTE_MONO = "RobotoMono"
+TAMANHO_MONO = 13
+LARGURA_LETRA = TAMANHO_MONO * 0.6
+
 # Textos gigantes travam a renderização; o botão "Copiar" sempre copia tudo.
 LIMITE_EXIBICAO = 150_000
 
@@ -99,10 +104,10 @@ class CaixaTexto(ft.Container):
         self.texto = ft.Text(
             texto_inicial,
             color=ft.Colors.BLACK,
-            size=13,
+            size=TAMANHO_MONO,
             weight=ft.FontWeight.BOLD,
             selectable=True,
-            font_family="monospace",
+            font_family=FONTE_MONO,
         )
         kwargs.setdefault("expand", True)
         super().__init__(

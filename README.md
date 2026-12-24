@@ -15,6 +15,9 @@ A versão 2.0 reescreve o app no **Flet 1.1.4** com foco em desempenho, correç�
 - Algoritmo em Python puro (sem Biopython) e com cache: trocar de tela não reprocessa os arquivos.
 - **Transcrição corrigida:** o mRNA agora é a fita codificante com T→U (os arquivos do NCBI trazem a fita codificante). A fita molde complementar também é exibida, para fins didáticos.
 - **Tradução e comparação de proteínas corrigidas.** Antes, o app traduzia a própria string de proteínas.
+- **Proteína do gene (ORF):** a tradução procura o maior trecho entre um AUG e um códon de parada, nas 3 fases da fita codificante. Com o mRNA do NCBI (`NM_…`), isso costuma dar a proteína real. Com DNA genômico (`NC_…`, como nos exemplos), o app avisa que os íntrons podem mudar o resultado.
+- **Comparação com lacunas** (alinhamento global de Needleman-Wunsch): uma única base inserida não derruba mais a semelhança. A comparação posição a posição continua disponível.
+- **Arquivos de proteína** (`.faa`) são reconhecidos e não são mais tratados como DNA.
 - Comparar genes do mesmo tamanho não trava mais o app.
 - Escolha de qual registro usar quando o arquivo FASTA tem vários (antes, só o último era usado, sem aviso).
 - Conexão única e reaproveitada com o MongoDB. A lista de arquivos não baixa mais o conteúdo de todos eles.
@@ -41,6 +44,25 @@ python main.py
 ```
 
 Testes: `cd BTE && python -m pytest`
+
+## Versão web
+
+O Python roda no servidor e o aluno só abre o site. A senha do banco fica **apenas no servidor**, por isso o login funciona sem expor nada.
+
+Para testar no seu computador:
+
+```bash
+cd BTE
+python src/servidor.py          # abra http://localhost:8000
+```
+
+Para publicar no [Render](https://render.com) (o arquivo `render.yaml` já traz a configuração):
+
+1. No Render, escolha **New > Blueprint** e selecione este repositório. A configuração atual é de teste: branch `teste-web`, sem banco e sem login.
+2. Para ter login, crie `BTE_MONGO_URI` em **Environment**, no painel do serviço (nunca no `render.yaml`, que é público). `NCBI_API_KEY` é opcional, mas recomendada: a turma toda divide o limite de buscas do servidor. A chave é gratuita e criada na sua conta do NCBI.
+3. No Atlas, em **Network Access**, permita o acesso do servidor.
+
+No plano gratuito, o site dorme após 15 minutos sem uso e leva cerca de 1 minuto para acordar: abra-o antes da aula. O tamanho máximo de arquivo na web é 5 MB.
 
 ## Gerar o executável (Windows)
 

@@ -7,6 +7,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 
 import requests
 
@@ -74,7 +75,7 @@ def _aguardar_vez() -> None:
         _ultima_chamada = time.monotonic()
 
 
-def _get(endpoint: str, **params) -> requests.Response:
+def _get(endpoint: str, stream: bool = False, **params) -> requests.Response:
     params.setdefault("tool", "BioToEducation")
     chave = config.obter("NCBI_API_KEY")
     if chave:
@@ -82,7 +83,7 @@ def _get(endpoint: str, **params) -> requests.Response:
     for tentativa in range(TENTATIVAS):
         _aguardar_vez()
         try:
-            resposta = _sessao.get(URL_BASE + endpoint, params=params, timeout=TIMEOUT)
+            resposta = _sessao.get(URL_BASE + endpoint, params=params, timeout=TIMEOUT, stream=stream)
         except requests.Timeout as e:
             raise ErroNCBI("O NCBI demorou demais para responder. Tente novamente.") from e
         except requests.RequestException as e:
@@ -93,7 +94,8 @@ def _get(endpoint: str, **params) -> requests.Response:
                 espera = float(resposta.headers.get("Retry-After", ""))
             except ValueError:
                 espera = 0.0
-            time.sleep(max(espera, 1.0 * 2 ** tentativa))
+            resposta.close()
+            time.sleep(min(max(espera, 1.0 * 2 ** tentativa), TIMEOUT))
             continue
         break
     if resposta.status_code == 429:
@@ -105,9 +107,16 @@ def _get(endpoint: str, **params) -> requests.Response:
 
 def buscar(termo: str, banco: str) -> tuple[list[Resultado], int]:
     """Retorna até MAX_RESULTADOS resultados e o total encontrado."""
-    termo = (termo or "").strip()
+    termo = " ".join((termo or "").split())
     if not termo:
         raise ErroNCBI("Digite um termo de pesquisa.")
+    resultados, total = _buscar(termo, banco)
+    return list(resultados), total
+
+
+# Na versão web a turma toda costuma buscar o mesmo termo: só a 1ª busca vai ao NCBI.
+@lru_cache(maxsize=128)
+def _buscar(termo: str, banco: str) -> tuple[tuple[Resultado, ...], int]:
     db = BANCOS[banco][0]
 
     try:
@@ -117,7 +126,7 @@ def buscar(termo: str, banco: str) -> tuple[list[Resultado], int]:
     except (ValueError, KeyError) as e:
         raise ErroNCBI("Resposta inesperada do NCBI na busca.") from e
     if not ids:
-        return [], 0
+        return (), 0
 
     try:
         sumario = _get("esummary.fcgi", db=db, id=",".join(ids), retmode="json").json()["result"]
@@ -133,12 +142,26 @@ def buscar(termo: str, banco: str) -> tuple[list[Resultado], int]:
             titulo = html.unescape(achado.group(1)).strip() if achado else None
         if titulo:
             resultados.append(Resultado(uid, titulo, banco))
-    return resultados, total
+    return tuple(resultados), total
 
 
+@lru_cache(maxsize=8)
 def baixar_fasta(resultado: Resultado) -> str:
     db = BANCOS[resultado.banco][0]
-    texto = _get("efetch.fcgi", db=db, id=resultado.uid, rettype="fasta", retmode="text").text
+    # Lê aos poucos: um cromossomo inteiro tem centenas de MB e esgotaria a memória.
+    dados = bytearray()
+    try:
+        with _get("efetch.fcgi", stream=True, db=db, id=resultado.uid, rettype="fasta", retmode="text") as resposta:
+            for parte in resposta.iter_content(64 * 1024):
+                dados += parte
+                if len(dados) > config.TAMANHO_MAXIMO:
+                    raise ErroNCBI(
+                        f"Essa sequência passa de {config.TAMANHO_MAXIMO // 1024**2} MB. "
+                        "Escolha um gene ou mRNA em vez do genoma inteiro."
+                    )
+    except requests.RequestException as e:
+        raise ErroNCBI("A conexão com o NCBI caiu durante o download. Tente novamente.") from e
+    texto = dados.decode("utf-8", errors="replace")
     if not texto.lstrip().startswith(">"):
         raise ErroNCBI("O NCBI não retornou uma sequência FASTA para esse item.")
     return texto

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from . import algoritmo
@@ -31,12 +32,31 @@ class Gene:
         return self.registros[self.indice]
 
     @property
-    def dna(self) -> str:
+    def eh_proteina(self) -> bool:
+        return self.registro.eh_proteina
+
+    @property
+    def sequencia(self) -> str:
+        """Sequência como está no arquivo: bases ou aminoácidos (1 letra)."""
         return self.registro.sequencia
 
     @property
+    def tamanho(self) -> str:
+        return f"{len(self.sequencia)} {'aa' if self.eh_proteina else 'pb'}"
+
+    @property
     def analise(self) -> algoritmo.Analise:
-        return algoritmo.analisar(self.dna)
+        if self.eh_proteina:
+            raise ValueError("Um arquivo de proteína não pode ser transcrito nem traduzido.")
+        return algoritmo.analisar(self.sequencia)
+
+    @property
+    def proteina(self) -> tuple[str, ...]:
+        """Aminoácidos do arquivo de proteína ou da ORF do gene (vazio se não houver)."""
+        if self.eh_proteina:
+            return algoritmo.ler_proteina(self.sequencia)
+        orf = self.analise.orf
+        return orf.aminoacidos if orf else ()
 
     @property
     def rotulo(self) -> str:
@@ -44,6 +64,12 @@ class Gene:
         if len(self.registros) > 1:
             return f"{self.nome} [{self.indice + 1}/{len(self.registros)}]"
         return self.nome
+
+
+@lru_cache(maxsize=None)
+def _registros_exemplo(nome: str) -> tuple[algoritmo.RegistroFasta, ...]:
+    # lidos uma vez só: na versão web, todas as sessões dividem estes textos
+    return tuple(Gene.de_arquivo(PASTA_EXEMPLOS / nome).registros)
 
 
 @dataclass
@@ -54,8 +80,8 @@ class Estado:
     def __post_init__(self):
         if not self.genes:
             self.genes = [
-                Gene.de_arquivo(PASTA_EXEMPLOS / "tumorNecrosis.fna"),
-                Gene.de_arquivo(PASTA_EXEMPLOS / "tumorProtein.fna"),
+                Gene(nome, list(_registros_exemplo(nome)))
+                for nome in ("tumorNecrosis.fna", "tumorProtein.fna")
             ]
 
     @property

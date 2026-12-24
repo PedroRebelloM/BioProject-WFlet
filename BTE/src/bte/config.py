@@ -16,6 +16,10 @@ from pathlib import Path
 VERSAO = "2.0.0"
 NOME_BANCO = "usuarios"
 
+# Maior arquivo aceito (documentos do MongoDB têm limite de 16 MB).
+# A versão web usa um limite menor: veja servidor.py.
+TAMANHO_MAXIMO = 15 * 1024 * 1024
+
 _PASTA_SRC = Path(__file__).resolve().parent.parent
 _ARQUIVOS_ENV = (_PASTA_SRC / ".env", Path.home() / ".bte" / ".env")
 

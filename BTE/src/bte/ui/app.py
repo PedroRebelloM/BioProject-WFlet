@@ -35,6 +35,7 @@ class App:
         self.navegador = ft.UrlLauncher()
 
         page.title = "BTE - Biology To Education"
+        page.fonts = {estilo.FONTE_MONO: "RobotoMono.ttf"}
         page.theme = estilo.tema()
         page.theme_mode = ft.ThemeMode.LIGHT
         page.bgcolor = ft.Colors.WHITE
@@ -73,10 +74,14 @@ class App:
             file_type=ft.FilePickerFileType.CUSTOM if extensoes else ft.FilePickerFileType.ANY,
             allowed_extensions=extensoes,
             with_data=self.page.web,  # na web não existe caminho local
+            cancel_upload_on_window_blur=False,  # em PCs lentos, a escolha se perdia
         )
         if not arquivos:
             return None
         arquivo = arquivos[0]
+        if (arquivo.size or 0) > config.TAMANHO_MAXIMO:
+            self.avisar(f"Arquivo grande demais (máximo de {config.TAMANHO_MAXIMO // 1024**2} MB).", erro=True)
+            return None
         if arquivo.bytes is not None:
             return arquivo.name, bytes(arquivo.bytes)
         if arquivo.path:
@@ -89,6 +94,9 @@ class App:
         caminho = await self.seletor_arquivos.save_file(
             dialog_title="Salvar arquivo", file_name=nome, src_bytes=dados
         )
+        if self.page.web:
+            self.avisar(f"{nome} foi enviado para a pasta de downloads do navegador.")
+            return
         if not caminho:
             return  # usuário cancelou
         if self.desktop:

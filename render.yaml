@@ -1,0 +1,20 @@
+# Deploy de TESTE no Render, sem banco de dados: New > Blueprint > este
+# repositório > branch teste-web.
+#
+# NUNCA escreva senhas aqui: este arquivo é público. Sem BTE_MONGO_URI, o site
+# funciona normalmente e só o login fica indisponível.
+services:
+  - type: web
+    name: ensinase-teste
+    runtime: python
+    plan: free
+    region: virginia
+    branch: teste-web
+    autoDeployTrigger: "off" # só publica quando você mandar, pelo painel
+    rootDir: BTE
+    buildCommand: pip install -r requirements-web.txt
+    startCommand: python src/servidor.py
+    healthCheckPath: /saude
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.9

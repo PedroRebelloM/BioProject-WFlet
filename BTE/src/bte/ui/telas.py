@@ -7,7 +7,7 @@ import asyncio
 import flet as ft
 
 from .. import database, ncbi
-from ..algoritmo import comparar_dna, comparar_proteinas, comparar_rna
+from ..algoritmo import PARADA, SequenciaGrandeDemais, alinhar_em_cache, comparar_em_cache
 from ..estado import Gene
 from . import estilo
 
@@ -24,7 +24,11 @@ def _tela_por_gene(app, titulo_corpo: str, gerar_texto, gerar_copia, nome_copia:
 
     def copiar(gene: Gene):
         async def acao(_):
-            await app.copiar(gerar_copia(gene), f"{nome_copia} de {gene.nome}")
+            conteudo = gerar_copia(gene)
+            if conteudo:
+                await app.copiar(conteudo, f"{nome_copia} de {gene.nome}")
+            else:
+                app.avisar(f"{gene.nome} não tem {nome_copia} para copiar.", erro=True)
         return acao
 
     botoes = []
@@ -42,17 +46,21 @@ def _tela_por_gene(app, titulo_corpo: str, gerar_texto, gerar_copia, nome_copia:
 
 
 def tela_sequencia(app) -> ft.Control:
-    return _tela_por_gene(
-        app,
-        "Sequenciamento (DNA, fita codificante 5'→3')",
-        lambda g: f">{g.registro.cabecalho}\n\n{g.dna}",
-        lambda g: g.dna,
-        "Sequência",
-    )
+    def texto(g: Gene) -> str:
+        tipo = "Proteína (aminoácidos, código de 1 letra)" if g.eh_proteina else "DNA, fita codificante (5'→3')"
+        return f"{tipo}\n\n>{g.registro.cabecalho}\n\n{g.sequencia}"
+
+    return _tela_por_gene(app, "Sequenciamento", texto, lambda g: g.sequencia, "Sequência")
 
 
 def tela_transcricao(app) -> ft.Control:
     def texto(g: Gene) -> str:
+        if g.eh_proteina:
+            return (
+                f"{g.rotulo} é um arquivo de proteína.\n\n"
+                "A transcrição só existe para DNA. Não dá para voltar da proteína ao gene original, "
+                "porque vários códons diferentes produzem o mesmo aminoácido."
+            )
         a = g.analise
         return (
             "mRNA (5'→3') — mesma sequência da fita codificante trocando T por U. "
@@ -63,18 +71,51 @@ def tela_transcricao(app) -> ft.Control:
             f"{a.fita_molde}"
         )
 
-    return _tela_por_gene(app, "Sequenciamento Transcrito", texto, lambda g: g.analise.mrna, "mRNA")
+    return _tela_por_gene(
+        app, "Sequenciamento Transcrito", texto, lambda g: "" if g.eh_proteina else g.analise.mrna, "mRNA"
+    )
+
+
+AVISO_INTRONS = (
+    "ATENÇÃO: este arquivo é DNA genômico, que em eucariotos costuma ter íntrons. A célula remove os "
+    "íntrons antes da tradução e o app não, então esta provavelmente NÃO é a proteína real do gene. "
+    "Para vê-la, use o mRNA (códigos NM_ no NCBI) ou a sequência codificante (CDS)."
+)
 
 
 def tela_traducao(app) -> ft.Control:
     def texto(g: Gene) -> str:
+        if g.eh_proteina:
+            return (
+                f"Este arquivo já é uma proteína, com {len(g.proteina)} aminoácidos:\n\n"
+                + " - ".join(g.proteina)
+            )
         a = g.analise
-        return (
-            f"{len(a.aminoacidos)} códons traduzidos (fase de leitura iniciando na 1ª base):\n\n"
-            + a.proteina_texto
+        partes = []
+        if a.orf is None:
+            partes.append("Nenhum códon de início (AUG) encontrado, então não há proteína para mostrar.")
+        else:
+            parada = (
+                f"e termina na parada {a.mrna[a.orf.fim - 3:a.orf.fim]}"
+                if a.orf.completa
+                else "e a sequência acaba antes de um códon de parada (proteína incompleta)"
+            )
+            partes.append(
+                f"PROTEÍNA ENCONTRADA: {len(a.orf.aminoacidos)} aminoácidos\n"
+                f"Maior trecho que começa em AUG {parada} "
+                f"(bases {a.orf.inicio + 1} a {a.orf.fim}, fase de leitura {a.orf.fase})."
+            )
+            if g.registro.eh_genomico:
+                partes.append(AVISO_INTRONS)
+            partes.append(" - ".join(a.orf.aminoacidos))
+        partes.append(
+            f"TRADUÇÃO DIRETA: {len(a.aminoacidos)} códons lidos a partir da 1ª base, "
+            "sem procurar o início nem parar nos códons de parada:"
         )
+        partes.append(a.proteina_texto)
+        return "\n\n".join(partes)
 
-    return _tela_por_gene(app, "Proteínas", texto, lambda g: g.analise.proteina_texto, "Proteína")
+    return _tela_por_gene(app, "Proteínas", texto, lambda g: " - ".join(g.proteina), "Proteína")
 
 
 # -------------------------------------------------------------- comparação
@@ -84,22 +125,82 @@ def tela_comparacao(app) -> ft.Control:
         col={"xs": 12, "md": 8},
     )
     resumo = estilo.CaixaTexto("", height=420, expand=False, col={"xs": 12, "md": 4})
-    atual = {"texto": ""}
+    atual = {"texto": "", "tipo": None}
     a, b = app.estado.a, app.estado.b
 
+    def letras_por_linha() -> int:
+        """Quantas letras cabem na caixa sem quebrar a linha."""
+        largura = app.page.width or 1200
+        if largura >= 900:
+            largura -= 112  # menu lateral
+        largura -= 40  # margens do corpo
+        if (app.page.width or 1200) >= 768:
+            largura = (largura - 16) * 8 / 12
+        # 42 = margens da caixa; 10 = "A 12345 " no começo da linha
+        return max(16, min(100, int((largura - 42) / estilo.LARGURA_LETRA) - 10))
+
+    def sequencias(tipo: str):
+        if tipo == "Proteínas":
+            for gene in (a, b):
+                if not gene.proteina:
+                    raise ValueError(f"{gene.rotulo} não tem um códon de início (AUG), então não há proteína.")
+            return a.proteina, b.proteina
+        for gene in (a, b):
+            if gene.eh_proteina:
+                raise ValueError(f"{gene.rotulo} é um arquivo de proteína. Use a comparação de Proteínas.")
+        if tipo == "RNA":
+            return a.analise.mrna, b.analise.mrna
+        return a.sequencia, b.sequencia
+
     def comparar(tipo: str):
-        if tipo == "DNA":
-            resultado, unidade = comparar_dna(a.dna, b.dna), "bases"
-        elif tipo == "RNA":
-            resultado, unidade = comparar_rna(a.dna, b.dna), "bases"
+        unidade = "aminoácidos" if tipo == "Proteínas" else "bases"
+        try:
+            seq_a, seq_b = sequencias(tipo)
+        except ValueError as erro:
+            app.avisar(str(erro), erro=True)
+            return
+        atual["tipo"] = tipo
+
+        nota = ""
+        resultado = None
+        if com_lacunas.value:
+            try:
+                resultado = alinhar_em_cache(seq_a, seq_b)
+            except SequenciaGrandeDemais as erro:
+                nota = f"{erro} Mostrando a comparação posição a posição.\n\n"
+
+        if resultado:
+            texto = resultado.em_blocos(letras_por_linha())
+            explicacao = f"Alinhamento de {tipo} ('|' = igual; '-' = lacuna):"
+            texto_resumo = resultado.resumo(a.nome, b.nome, unidade)
+            if tipo != "Proteínas" and not resultado.tamanhos_distantes:
+                texto_resumo += (
+                    "\n\nComo só existem 4 bases, até sequências sem parentesco "
+                    "costumam ter cerca de metade das posições iguais."
+                )
         else:
-            resultado, unidade = comparar_proteinas(a.dna, b.dna), "aminoácidos"
-        atual["texto"] = resultado.alinhamento
-        alinhamento.mostrar(
-            f"Alinhamento de {tipo} (símbolo = igual na mesma posição; '-' = diferente):\n\n"
-            + resultado.alinhamento
-        )
-        resumo.mostrar(f"{tipo}\n\n" + resultado.resumo(a.nome, b.nome, unidade))
+            posicional = comparar_em_cache(seq_a, seq_b)
+            texto = posicional.alinhamento
+            explicacao = nota + f"Comparação de {tipo} (símbolo = igual na mesma posição; '-' = diferente):"
+            texto_resumo = posicional.resumo(a.nome, b.nome, unidade)
+
+        if tipo == "Proteínas" and any(not g.eh_proteina and g.registro.eh_genomico for g in (a, b)):
+            texto_resumo += "\n\n" + AVISO_INTRONS
+        atual["texto"] = texto
+        alinhamento.mostrar(f"{explicacao}\n\n{texto}")
+        resumo.mostrar(f"{tipo}\n\n{texto_resumo}")
+
+    def trocar_modo(_):
+        if atual["tipo"]:
+            comparar(atual["tipo"])
+
+    com_lacunas = ft.Switch(
+        label="Alinhar com lacunas",
+        value=True,
+        on_change=trocar_modo,
+        label_text_style=ft.TextStyle(color=ft.Colors.BLACK),
+        tooltip="Desligado: compara cada posição sem abrir lacunas",
+    )
 
     async def copiar(_):
         if atual["texto"]:
@@ -115,6 +216,7 @@ def tela_comparacao(app) -> ft.Control:
                 estilo.botao("RNA", on_click=lambda _: comparar("RNA"), largura=140),
                 estilo.botao("Proteínas", on_click=lambda _: comparar("Proteínas"), largura=140),
                 estilo.botao("Copiar alinhamento", on_click=copiar, icone=ft.Icons.CONTENT_COPY),
+                com_lacunas,
             ),
             ft.Container(
                 padding=20,
@@ -134,24 +236,29 @@ def tela_comparacao(app) -> ft.Control:
 
 # ---------------------------------------------------------------- arquivos
 def _descrever(gene: Gene, letra: str) -> str:
-    a = gene.analise
-    dna = gene.dna
-    gc = (dna.count("G") + dna.count("C")) * 100 / len(dna) if dna else 0
-    paradas = a.aminoacidos.count("Parada")
-    return (
+    texto = (
         f"Gene {letra}: {gene.nome}\n"
         f"Registro: {gene.indice + 1} de {len(gene.registros)}\n"
         f"Cabeçalho: {gene.registro.cabecalho or '(sem cabeçalho)'}\n"
+    )
+    if gene.eh_proteina:
+        return texto + f"Tipo: proteína\nTamanho: {len(gene.proteina)} aminoácidos"
+    a = gene.analise
+    dna = gene.sequencia
+    gc = (dna.count("G") + dna.count("C")) * 100 / len(dna) if dna else 0
+    return texto + (
+        "Tipo: DNA/RNA\n"
         f"Tamanho: {len(dna)} bases\n"
         f"Conteúdo GC: {gc:.2f}%\n"
-        f"Códons: {len(a.aminoacidos)} (códons de parada: {paradas})"
+        f"Códons: {len(a.aminoacidos)} (códons de parada: {a.aminoacidos.count(PARADA)})\n"
+        f"Proteína encontrada: {f'{len(gene.proteina)} aminoácidos' if gene.proteina else 'nenhuma'}"
     )
 
 
 def tela_arquivos(app) -> ft.Control:
     caixa = estilo.CaixaTexto(
         "\n\n".join(_descrever(g, l) for g, l in zip(app.estado.genes, "AB"))
-        + "\n\nFormatos aceitos: .fasta, .fna, .fa, .txt (texto FASTA)."
+        + "\n\nFormatos aceitos: .fasta, .fna, .ffn, .fa, .faa (proteína) e .txt, com texto FASTA."
     )
 
     def trocar(posicao: int, gene: Gene):
@@ -184,7 +291,7 @@ def tela_arquivos(app) -> ft.Control:
             value=str(gene.indice),
             width=330,
             options=[
-                ft.DropdownOption(key=str(i), text=f"{i + 1}: {r.identificador} ({len(r.sequencia)} pb)")
+                ft.DropdownOption(key=str(i), text=f"{i + 1}: {r.identificador} ({len(r.sequencia)} {'aa' if r.eh_proteina else 'pb'})")
                 for i, r in enumerate(gene.registros)
             ],
             on_select=mudar,
@@ -377,7 +484,7 @@ def tela_banco(app) -> ft.Control:
                 estilo.cabecalho("Banco de Dados"),
                 estilo.corpo(
                     ft.Text(
-                        "Você está no modo offline. Entre com sua conta para enviar e baixar "
+                        "Você está usando o app sem conta. Entre com sua conta para enviar e baixar "
                         "arquivos do banco de dados.",
                         color=ft.Colors.BLACK,
                         size=16,
@@ -441,7 +548,7 @@ def tela_pesquisar(app) -> ft.Control:
                 return
             app.estado.genes[posicao] = gene
             app.invalidar_telas(manter_atual=True)  # mantém os resultados da pesquisa
-            app.avisar(f"Gene {'AB'[posicao]} agora é {resultado.uid} ({len(gene.dna)} pb)")
+            app.avisar(f"Gene {'AB'[posicao]} agora é {resultado.uid} ({gene.tamanho})")
         return acao
 
     def copiar_id(uid: str):

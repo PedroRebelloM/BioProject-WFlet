@@ -89,8 +89,8 @@ def tela_login(app) -> ft.Control:
                 style=ft.ButtonStyle(color=ft.Colors.BLACK),
             ),
             ft.TextButton(
-                "Usar sem conta (modo offline)",
-                icon=ft.Icons.WIFI_OFF,
+                "Usar sem conta" if app.page.web else "Usar sem conta (modo offline)",
+                icon=ft.Icons.NO_ACCOUNTS if app.page.web else ft.Icons.WIFI_OFF,
                 on_click=lambda _: app.entrar(None),
                 style=ft.ButtonStyle(color=ft.Colors.BLACK_54),
                 tooltip="Transcrição, tradução, comparação e pesquisa funcionam sem conta. "

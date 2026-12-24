@@ -9,12 +9,18 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from . import config
 
-TAMANHO_MAXIMO = 15 * 1024 * 1024  # documentos do MongoDB têm limite de 16 MB
+SENHA_MAXIMA = 72  # limite do bcrypt, em bytes
+
+# Proteção contra quem tenta adivinhar senhas. O bloqueio é por conta, e não
+# por IP, porque uma escola inteira costuma sair pelo mesmo IP.
+TENTATIVAS_LOGIN = 5
+BLOQUEIO_LOGIN = 120  # segundos
 
 
 class ErroBanco(Exception):
@@ -46,6 +52,11 @@ def _db():
     return _cliente[config.NOME_BANCO]
 
 
+def aquecer() -> None:
+    """Abre a conexão antes do primeiro login (ela leva vários segundos)."""
+    _executar(lambda: _db().command("ping"))
+
+
 def _executar(funcao):
     """Traduz falhas de rede/servidor em mensagens amigáveis."""
     from pymongo.errors import PyMongoError
@@ -59,6 +70,27 @@ def _executar(funcao):
             "Não foi possível falar com o banco de dados. Verifique sua internet "
             f"e tente novamente. ({type(e).__name__})"
         ) from e
+
+
+_falhas: dict[str, tuple[int, float]] = {}  # email -> (falhas seguidas, hora da última)
+_trava_falhas = threading.Lock()
+
+
+def _reservar_tentativa(email: str) -> None:
+    """Conta a tentativa ANTES de conferir a senha; o login certo zera a conta."""
+    agora = time.monotonic()
+    with _trava_falhas:
+        for chave in [c for c, (_, quando) in _falhas.items() if agora - quando >= BLOQUEIO_LOGIN]:
+            del _falhas[chave]
+        falhas = _falhas.get(email, (0, agora))[0]
+        if falhas >= TENTATIVAS_LOGIN:
+            raise ErroBanco("Muitas tentativas com esse email. Aguarde 2 minutos e tente de novo.")
+        _falhas[email] = (falhas + 1, agora)
+
+
+def _liberar_tentativas(email: str) -> None:
+    with _trava_falhas:
+        _falhas.pop(email, None)
 
 
 _EMAIL = re.compile(r"^[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
@@ -78,6 +110,8 @@ def registrar_usuario(nome: str, instituicao: str, cargo: str, email: str, senha
         raise ErroBanco("Email inválido.")
     if len(senha) < 6:
         raise ErroBanco("A senha deve ter pelo menos 6 caracteres.")
+    if len(senha.encode("utf-8")) > SENHA_MAXIMA:
+        raise ErroBanco("Senha longa demais (máximo de 72 caracteres; acentos contam como dois).")
 
     def operacao():
         db = _db()
@@ -102,6 +136,7 @@ def autenticar(email: str, senha: str) -> dict | None:
     email = (email or "").strip()
     if not email or not senha:
         return None
+    _reservar_tentativa(email.lower())
 
     def operacao():
         db = _db()
@@ -112,12 +147,19 @@ def autenticar(email: str, senha: str) -> dict | None:
         hash_salvo = usuario.get("senha")
         if isinstance(hash_salvo, str):
             hash_salvo = hash_salvo.encode("utf-8")
-        if hash_salvo and bcrypt.checkpw(senha.encode("utf-8"), hash_salvo):
+        if hash_salvo and bcrypt.checkpw(senha.encode("utf-8")[:SENHA_MAXIMA], hash_salvo):
             usuario.pop("senha", None)
             return usuario
         return None
 
-    return _executar(operacao)
+    try:
+        usuario = _executar(operacao)
+    except ErroBanco:
+        _liberar_tentativas(email.lower())  # falha de rede não conta como senha errada
+        raise
+    if usuario:
+        _liberar_tentativas(email.lower())
+    return usuario
 
 
 @dataclass(frozen=True)
@@ -134,8 +176,8 @@ def _nome_do_caminho(caminho: str) -> str:
 
 
 def salvar_arquivo(user_id, nome: str, dados: bytes) -> None:
-    if len(dados) > TAMANHO_MAXIMO:
-        raise ErroBanco("Arquivo grande demais (máximo de 15 MB).")
+    if len(dados) > config.TAMANHO_MAXIMO:
+        raise ErroBanco(f"Arquivo grande demais (máximo de {config.TAMANHO_MAXIMO // 1024**2} MB).")
     nome = _nome_do_caminho(nome)
 
     def operacao():
